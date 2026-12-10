@@ -10,22 +10,47 @@ body {
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  background: #101827;
+  background:
+    radial-gradient(ellipse at 50% 12%, rgb(91 63 130 / 25%), transparent 48%),
+    radial-gradient(ellipse at 85% 90%, rgb(91 42 100 / 18%), transparent 45%),
+    #0b0c18;
   color: #e5edf7;
 }
 
 .game-shell {
+  width: 100%;
+  max-width: 1040px;
+  padding: 20px;
   text-align: center;
 }
 
 canvas {
   display: block;
-  width: min(1000px, calc(100vw - 32px));
+  width: 100%;
+  max-width: 1000px;
   height: auto;
-  border: 2px solid #c693f0;
-  border-radius: 12px;
+  border: 2px solid #d5a5ff;
+  border-radius: 16px;
   background: #17142e;
-  box-shadow: 0 0 28px rgb(179 110 255 / 28%), 0 18px 50px rgb(0 0 0 / 35%);
+  box-shadow:
+    0 0 32px rgb(179 110 255 / 32%),
+    0 22px 60px rgb(0 0 0 / 48%);
+}
+
+.game-shell p {
+  max-width: 920px;
+  margin: 18px auto 0;
+  padding: 14px 18px;
+  border: 1px solid rgb(213 165 255 / 22%);
+  border-radius: 12px;
+  background: linear-gradient(110deg, rgb(34 29 59 / 92%), rgb(49 31 66 / 92%));
+  color: #d7d1e8;
+  line-height: 1.7;
+  box-shadow: 0 10px 32px rgb(0 0 0 / 22%);
+}
+
+.game-shell strong {
+  color: #ffd1f4;
 }
 
 node --check game.js && node <<'NODE'

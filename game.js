@@ -2,6 +2,7 @@ const canvas = document.querySelector("#game");
 const context = canvas.getContext("2d");
 
 const keys = new Set();
+const lasers = [];
 const player = {
   x: canvas.width / 2 - 20,
   y: canvas.height / 2 - 20,
@@ -17,7 +18,12 @@ const gravity = 1200;
 const jumpSpeed = 420;
 const webReelSpeed = 18;
 const minimumWebLength = 80;
+const laserSpeed = 900;
+const laserCooldownDuration = 0.22;
 let grapple = null;
+let laserCooldown = 0;
+let aimPoint = null;
+let facing = { x: 1, y: 0 };
 
 window.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
@@ -25,7 +31,7 @@ window.addEventListener("keydown", (event) => {
   if (
     event.key.startsWith("Arrow") ||
     code === "space" ||
-    ["w", "a", "s", "d"].includes(key)
+    ["w", "a", "s", "d", "q"].includes(key)
   ) {
     event.preventDefault();
   }
@@ -39,8 +45,67 @@ window.addEventListener("keyup", (event) => {
   if (event.code === "Space") grapple = null;
 });
 
+canvas.addEventListener("pointermove", (event) => {
+  const bounds = canvas.getBoundingClientRect();
+  aimPoint = {
+    x: ((event.clientX - bounds.left) / bounds.width) * canvas.width,
+    y: ((event.clientY - bounds.top) / bounds.height) * canvas.height,
+  };
+});
+
+canvas.addEventListener("pointerleave", () => {
+  aimPoint = null;
+});
+
 function isPressed(...names) {
   return names.some((name) => keys.has(name));
+}
+
+function getAimDirection() {
+  const eyeX = player.x + player.width / 2;
+  const eyeY = player.y + 17;
+  let directionX = facing.x;
+  let directionY = facing.y;
+  let hasPointerAim = false;
+
+  if (aimPoint) {
+    const pointerX = aimPoint.x - eyeX;
+    const pointerY = aimPoint.y - eyeY;
+    if (Math.hypot(pointerX, pointerY) > 1) {
+      directionX = pointerX;
+      directionY = pointerY;
+      hasPointerAim = true;
+    }
+  }
+  if (!hasPointerAim) {
+    let movementX = player.velocityX;
+    const movementY = player.velocityY;
+    if (!grapple) {
+      if (isPressed("a", "arrowleft")) movementX -= player.speed;
+      if (isPressed("d", "arrowright")) movementX += player.speed;
+    }
+    if (Math.hypot(movementX, movementY) > 40) {
+      directionX = movementX;
+      directionY = movementY;
+    }
+  }
+
+  const length = Math.hypot(directionX, directionY) || 1;
+  return { x: directionX / length, y: directionY / length };
+}
+
+function shootLaser() {
+  const direction = getAimDirection();
+  const eyeX = player.x + player.width / 2 + direction.x * 8;
+  const eyeY = player.y + 17 + direction.y * 8;
+  lasers.push({
+    x: eyeX,
+    y: eyeY,
+    velocityX: direction.x * laserSpeed,
+    velocityY: direction.y * laserSpeed,
+    direction,
+    life: 1.2,
+  });
 }
 
 function getWebAnchor() {
@@ -60,6 +125,9 @@ function update(deltaTime) {
 
   if (isPressed("a", "arrowleft")) horizontal -= 1;
   if (isPressed("d", "arrowright")) horizontal += 1;
+  if (horizontal !== 0) {
+    facing = { x: horizontal, y: 0 };
+  }
 
   if (isPressed("w", "keyw", "arrowup") && player.grounded) {
     player.velocityY = -jumpSpeed;
@@ -81,8 +149,8 @@ function update(deltaTime) {
       minimumWebLength,
       grapple.length - webReelSpeed * deltaTime,
     );
-    player.velocityX += horizontal * 750 * deltaTime;
-    player.velocityX *= Math.max(0, 1 - 0.7 * deltaTime);
+    player.velocityX += horizontal * 850 * deltaTime;
+    player.velocityX *= Math.max(0, 1 - 0.3 * deltaTime);
     player.velocityY += gravity * deltaTime;
     player.x += player.velocityX * deltaTime;
     player.y += player.velocityY * deltaTime;
@@ -136,9 +204,31 @@ function update(deltaTime) {
     player.y = 0;
     player.velocityY = Math.max(0, player.velocityY);
   }
+
+  laserCooldown = Math.max(0, laserCooldown - deltaTime);
+  if (isPressed("q", "keyq") && laserCooldown === 0) {
+    shootLaser();
+    laserCooldown = laserCooldownDuration;
+  }
+
+  for (let i = lasers.length - 1; i >= 0; i -= 1) {
+    const laser = lasers[i];
+    laser.x += laser.velocityX * deltaTime;
+    laser.y += laser.velocityY * deltaTime;
+    laser.life -= deltaTime;
+    if (
+      laser.life <= 0 ||
+      laser.x < -40 ||
+      laser.x > canvas.width + 40 ||
+      laser.y < -40 ||
+      laser.y > canvas.height + 40
+    ) {
+      lasers.splice(i, 1);
+    }
+  }
 }
 
-function drawBackground() {
+function drawBackground(time) {
   const sky = context.createLinearGradient(0, 0, 0, canvas.height);
   sky.addColorStop(0, "#11152f");
   sky.addColorStop(0.65, "#34204f");
@@ -199,12 +289,31 @@ function drawBackground() {
     const y = (i * 83 + 19) % (slabY - 30);
     const radius = i % 7 === 0 ? 1.8 : 1;
     context.fillStyle = i % 4 === 0 ? "#f8d9ff" : "#b9c9ff";
-    context.globalAlpha = i % 3 === 0 ? 0.9 : 0.55;
+    context.globalAlpha =
+      0.45 + (Math.sin(time * 0.001 + i * 1.7) + 1) * 0.2;
     context.beginPath();
     context.arc(x, y, radius, 0, Math.PI * 2);
     context.fill();
+    if (i % 12 === 0) {
+      context.strokeStyle = "#f8d9ff";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(x - 3, y);
+      context.lineTo(x + 3, y);
+      context.moveTo(x, y - 3);
+      context.lineTo(x, y + 3);
+      context.stroke();
+    }
   }
   context.globalAlpha = 1;
+
+  context.fillStyle = "rgba(33, 31, 65, 0.58)";
+  for (let i = 0; i < 20; i += 1) {
+    const width = 46 + (i % 4) * 12;
+    const height = 72 + ((i * 31) % 115);
+    const x = i * 43 - 8;
+    context.fillRect(x, slabY - height, width, height);
+  }
 
   context.fillStyle = "rgba(17, 18, 43, 0.36)";
   for (let i = 0; i < 13; i += 1) {
@@ -222,8 +331,78 @@ function drawBackground() {
   }
 }
 
-function draw() {
-  drawBackground();
+function drawLasers() {
+  for (const laser of lasers) {
+    const tailX = laser.x - laser.direction.x * 38;
+    const tailY = laser.y - laser.direction.y * 38;
+
+    context.save();
+    context.lineCap = "round";
+    context.shadowColor = "#ff45df";
+    context.shadowBlur = 20;
+    context.strokeStyle = "rgba(255, 66, 225, 0.55)";
+    context.lineWidth = 11;
+    context.beginPath();
+    context.moveTo(tailX, tailY);
+    context.lineTo(laser.x, laser.y);
+    context.stroke();
+    context.strokeStyle = "#ff75ed";
+    context.lineWidth = 5;
+    context.beginPath();
+    context.moveTo(tailX, tailY);
+    context.lineTo(laser.x, laser.y);
+    context.stroke();
+    context.strokeStyle = "#fff8ff";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(tailX, tailY);
+    context.lineTo(laser.x, laser.y);
+    context.stroke();
+    context.restore();
+
+    const core = context.createRadialGradient(
+      laser.x,
+      laser.y,
+      1,
+      laser.x,
+      laser.y,
+      10,
+    );
+    core.addColorStop(0, "#ffffff");
+    core.addColorStop(0.35, "#ffb5f5");
+    core.addColorStop(1, "rgba(255, 69, 223, 0)");
+    context.fillStyle = core;
+    context.beginPath();
+    context.arc(laser.x, laser.y, 10, 0, Math.PI * 2);
+    context.fill();
+  }
+}
+
+function drawAimReticle(time) {
+  if (!aimPoint) return;
+
+  const radius = 9 + (Math.sin(time * 0.008) + 1) * 1.5;
+  context.save();
+  context.strokeStyle = "#ffd1f4";
+  context.lineWidth = 1.5;
+  context.shadowColor = "#ff45df";
+  context.shadowBlur = 10;
+  context.beginPath();
+  context.arc(aimPoint.x, aimPoint.y, radius, 0, Math.PI * 2);
+  context.moveTo(aimPoint.x - 15, aimPoint.y);
+  context.lineTo(aimPoint.x - 5, aimPoint.y);
+  context.moveTo(aimPoint.x + 5, aimPoint.y);
+  context.lineTo(aimPoint.x + 15, aimPoint.y);
+  context.moveTo(aimPoint.x, aimPoint.y - 15);
+  context.lineTo(aimPoint.x, aimPoint.y - 5);
+  context.moveTo(aimPoint.x, aimPoint.y + 5);
+  context.lineTo(aimPoint.x, aimPoint.y + 15);
+  context.stroke();
+  context.restore();
+}
+
+function draw(time) {
+  drawBackground(time);
 
   context.fillStyle = "#e3a9d2";
   context.fillRect(0, slabY, canvas.width, 8);
@@ -231,6 +410,10 @@ function draw() {
   context.fillRect(0, slabY + 8, canvas.width, 24);
   context.fillStyle = "#ffd1e7";
   context.fillRect(0, slabY, canvas.width, 2);
+  context.fillStyle = "#523952";
+  for (let x = 20; x < canvas.width; x += 64) {
+    context.fillRect(x, slabY + 14, 36, 2);
+  }
 
   if (grapple) {
     context.save();
@@ -274,22 +457,40 @@ function draw() {
   context.fill();
   context.restore();
 
+  const aim = getAimDirection();
+  const eyeCenterX = player.x + 20 + aim.x * 2;
+  const eyeCenterY = player.y + 17 + aim.y * 2;
   context.fillStyle = "#fff2ff";
   context.beginPath();
-  context.arc(player.x + 20, player.y + 17, 9, 0, Math.PI * 2);
+  context.arc(player.x + 20, player.y + 17, 10, 0, Math.PI * 2);
   context.fill();
   context.fillStyle = "#df8cff";
   context.beginPath();
-  context.arc(player.x + 20, player.y + 17, 7, 0, Math.PI * 2);
+  context.arc(eyeCenterX, eyeCenterY, 7.5, 0, Math.PI * 2);
   context.fill();
   context.fillStyle = "#34165d";
   context.beginPath();
-  context.arc(player.x + 20, player.y + 17, 3, 0, Math.PI * 2);
+  context.arc(
+    eyeCenterX + aim.x * 2.5,
+    eyeCenterY + aim.y * 2.5,
+    3.5,
+    0,
+    Math.PI * 2,
+  );
   context.fill();
   context.fillStyle = "#ffffff";
   context.beginPath();
-  context.arc(player.x + 17, player.y + 14, 1.5, 0, Math.PI * 2);
+  context.arc(
+    eyeCenterX + aim.x * 2.5 - 1.2,
+    eyeCenterY + aim.y * 2.5 - 1.2,
+    1.5,
+    0,
+    Math.PI * 2,
+  );
   context.fill();
+
+  drawLasers();
+  drawAimReticle(time);
 }
 
 let previousTime = 0;
@@ -299,7 +500,7 @@ function gameLoop(currentTime) {
   previousTime = currentTime;
 
   update(deltaTime);
-  draw();
+  draw(currentTime);
   requestAnimationFrame(gameLoop);
 }
 
