@@ -15,6 +15,8 @@ const player = {
 const slabY = canvas.height - 32;
 const gravity = 1200;
 const jumpSpeed = 420;
+const webReelSpeed = 18;
+const minimumWebLength = 80;
 let grapple = null;
 
 window.addEventListener("keydown", (event) => {
@@ -75,6 +77,10 @@ function update(deltaTime) {
   }
 
   if (grapple) {
+    grapple.length = Math.max(
+      minimumWebLength,
+      grapple.length - webReelSpeed * deltaTime,
+    );
     player.velocityX += horizontal * 750 * deltaTime;
     player.velocityX *= Math.max(0, 1 - 0.7 * deltaTime);
     player.velocityY += gravity * deltaTime;
@@ -152,6 +158,41 @@ function drawBackground() {
   glow.addColorStop(1, "rgba(255, 143, 166, 0)");
   context.fillStyle = glow;
   context.fillRect(0, 0, canvas.width, canvas.height);
+
+  const moonX = canvas.width * 0.78;
+  const moonY = canvas.height * 0.19;
+  const moonGlow = context.createRadialGradient(
+    moonX,
+    moonY,
+    8,
+    moonX,
+    moonY,
+    75,
+  );
+  moonGlow.addColorStop(0, "rgba(255, 231, 210, 0.22)");
+  moonGlow.addColorStop(1, "rgba(255, 231, 210, 0)");
+  context.fillStyle = moonGlow;
+  context.fillRect(moonX - 75, moonY - 75, 150, 150);
+
+  const moon = context.createRadialGradient(
+    moonX - 10,
+    moonY - 12,
+    3,
+    moonX,
+    moonY,
+    30,
+  );
+  moon.addColorStop(0, "#fff8e6");
+  moon.addColorStop(1, "#e7b9d1");
+  context.fillStyle = moon;
+  context.beginPath();
+  context.arc(moonX, moonY, 26, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = "rgba(182, 135, 174, 0.22)";
+  context.beginPath();
+  context.arc(moonX - 8, moonY + 5, 5, 0, Math.PI * 2);
+  context.arc(moonX + 9, moonY - 7, 3, 0, Math.PI * 2);
+  context.fill();
 
   for (let i = 0; i < 48; i += 1) {
     const x = (i * 167 + 41) % canvas.width;
