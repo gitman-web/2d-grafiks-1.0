@@ -2,6 +2,7 @@ const canvas = document.querySelector("#game");
 const context = canvas.getContext("2d");
 
 const keys = new Set();
+const mouseButtons = new Set();
 const lasers = [];
 const monsters = [];
 const player = {
@@ -54,13 +55,31 @@ window.addEventListener("keyup", (event) => {
   if (event.code === "Space") grapple = null;
 });
 
-canvas.addEventListener("pointermove", (event) => {
+function updateAimFromPointer(event) {
   const bounds = canvas.getBoundingClientRect();
   aimPoint = {
     x: ((event.clientX - bounds.left) / bounds.width) * canvas.width,
     y: ((event.clientY - bounds.top) / bounds.height) * canvas.height,
   };
+}
+
+canvas.addEventListener("pointermove", updateAimFromPointer);
+
+canvas.addEventListener("pointerdown", (event) => {
+  if ([0, 1, 2].includes(event.button)) {
+    updateAimFromPointer(event);
+    mouseButtons.add(event.button);
+    event.preventDefault();
+  }
 });
+
+window.addEventListener("pointerup", (event) => {
+  mouseButtons.delete(event.button);
+});
+
+window.addEventListener("pointercancel", () => mouseButtons.clear());
+window.addEventListener("blur", () => mouseButtons.clear());
+canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 
 canvas.addEventListener("pointerleave", () => {
   aimPoint = null;
@@ -157,14 +176,38 @@ function startRound() {
 function spawnMonster() {
   const spawnedThisRound = 4 + (round - 1) * 2 - monstersToSpawn;
   const fromLeft = spawnedThisRound % 2 === 0;
-  const width = 34;
-  const height = 32;
+  const kind =
+    round >= 3 && spawnedThisRound % 4 === 0
+      ? "brute"
+      : round >= 2 && spawnedThisRound % 3 === 0
+        ? "runner"
+        : "crawler";
+  const monsterStats = {
+    crawler: {
+      width: 34,
+      height: 32,
+      speed: Math.min(52 + round * 9, 210),
+      health: 1,
+    },
+    runner: {
+      width: 28,
+      height: 28,
+      speed: Math.min(88 + round * 11, 265),
+      health: 1,
+    },
+    brute: {
+      width: 46,
+      height: 42,
+      speed: Math.min(38 + round * 6, 135),
+      health: 2 + Math.floor((round - 3) / 5),
+    },
+  }[kind];
   monsters.push({
-    x: fromLeft ? -width : canvas.width,
-    y: slabY - height,
-    width,
-    height,
-    speed: Math.min(60 + round * 8, 140),
+    x: fromLeft ? -monsterStats.width : canvas.width,
+    y: slabY - monsterStats.height,
+    ...monsterStats,
+    maxHealth: monsterStats.health,
+    kind,
   });
   monstersToSpawn -= 1;
 }
@@ -292,7 +335,7 @@ function update(deltaTime) {
   }
 
   laserCooldown = Math.max(0, laserCooldown - deltaTime);
-  if (isPressed("q", "keyq") && laserCooldown === 0) {
+  if ((isPressed("q", "keyq") || mouseButtons.size > 0) && laserCooldown === 0) {
     shootLaser();
     laserCooldown = laserCooldownDuration;
   }
@@ -341,9 +384,12 @@ function update(deltaTime) {
       }
     }
     if (hit) {
-      monsters.splice(i, 1);
-      score += 100 * round;
-      continue;
+      monster.health -= 1;
+      if (monster.health <= 0) {
+        monsters.splice(i, 1);
+        score += 100 * round * (monster.kind === "brute" ? 2 : 1);
+        continue;
+      }
     }
 
     const overlapsPlayer =
@@ -527,10 +573,24 @@ function drawLasers() {
 function drawMonsters(time) {
   for (const monster of monsters) {
     const bob = Math.sin(time * 0.008 + monster.x * 0.04) * 2;
+    const palette = {
+      crawler: ["#ff806f", "#9d315d", "#ffd6a0"],
+      runner: ["#92ffe0", "#188b9a", "#f7ffcf"],
+      brute: ["#e2a0ff", "#693a9c", "#fff0b0"],
+    }[monster.kind];
+    const monsterBody = context.createLinearGradient(
+      monster.x,
+      monster.y,
+      monster.x + monster.width,
+      monster.y + monster.height,
+    );
+    monsterBody.addColorStop(0, palette[0]);
+    monsterBody.addColorStop(1, palette[1]);
+
     context.save();
-    context.shadowColor = "#ff684f";
-    context.shadowBlur = 12;
-    context.fillStyle = "#b63859";
+    context.shadowColor = palette[0];
+    context.shadowBlur = monster.kind === "brute" ? 18 : 12;
+    context.fillStyle = monsterBody;
     context.beginPath();
     context.ellipse(
       monster.x + monster.width / 2,
@@ -544,16 +604,45 @@ function drawMonsters(time) {
     context.fill();
     context.restore();
 
-    context.fillStyle = "#ffe4a3";
+    if (monster.kind !== "runner") {
+      context.fillStyle = palette[0];
+      context.beginPath();
+      context.moveTo(monster.x + monster.width * 0.25, monster.y + 10 + bob);
+      context.lineTo(monster.x + monster.width * 0.32, monster.y - 2 + bob);
+      context.lineTo(monster.x + monster.width * 0.43, monster.y + 8 + bob);
+      context.moveTo(monster.x + monster.width * 0.57, monster.y + 8 + bob);
+      context.lineTo(monster.x + monster.width * 0.68, monster.y - 2 + bob);
+      context.lineTo(monster.x + monster.width * 0.75, monster.y + 10 + bob);
+      context.fill();
+    }
+
+    const eyeY = monster.y + monster.height * 0.4 + bob;
+    const eyeOffset = monster.width * 0.18;
+    context.fillStyle = palette[2];
     context.beginPath();
-    context.arc(monster.x + 11, monster.y + 12 + bob, 4, 0, Math.PI * 2);
-    context.arc(monster.x + 23, monster.y + 12 + bob, 4, 0, Math.PI * 2);
+    context.arc(monster.x + monster.width / 2 - eyeOffset, eyeY, 4, 0, Math.PI * 2);
+    context.arc(monster.x + monster.width / 2 + eyeOffset, eyeY, 4, 0, Math.PI * 2);
     context.fill();
     context.fillStyle = "#3b173c";
     context.beginPath();
-    context.arc(monster.x + 12, monster.y + 13 + bob, 1.8, 0, Math.PI * 2);
-    context.arc(monster.x + 24, monster.y + 13 + bob, 1.8, 0, Math.PI * 2);
+    context.arc(monster.x + monster.width / 2 - eyeOffset, eyeY + 1, 1.8, 0, Math.PI * 2);
+    context.arc(monster.x + monster.width / 2 + eyeOffset, eyeY + 1, 1.8, 0, Math.PI * 2);
     context.fill();
+
+    if (monster.health > 1) {
+      const barWidth = monster.width * 0.8;
+      const barX = monster.x + (monster.width - barWidth) / 2;
+      const barY = monster.y - 7 + bob;
+      context.fillStyle = "rgba(23, 16, 40, 0.8)";
+      context.fillRect(barX, barY, barWidth, 3);
+      context.fillStyle = "#fff0b0";
+      context.fillRect(
+        barX,
+        barY,
+        barWidth * (monster.health / monster.maxHealth),
+        3,
+      );
+    }
   }
 }
 
@@ -651,40 +740,57 @@ function draw(time) {
     context.fill();
   }
 
-  context.fillStyle = "#ffb0dd";
-  context.fillRect(player.x + 11, player.y + 30, 5, 10);
-  context.fillRect(player.x + 24, player.y + 30, 5, 10);
-
-  const body = context.createLinearGradient(
-    player.x,
-    player.y,
-    player.x + player.width,
-    player.y + player.height,
-  );
-  body.addColorStop(0, "#f7b2ff");
-  body.addColorStop(1, "#792be2");
+  const step = player.grounded && Math.abs(player.velocityX) > 20
+    ? Math.sin(time * 0.018) * 2
+    : 0;
   context.save();
   context.shadowColor = "#c46bff";
   context.shadowBlur = 14;
-  context.fillStyle = body;
+  context.fillStyle = "#f4a8f4";
   context.beginPath();
-  context.moveTo(player.x + player.width / 2, player.y + 2);
-  context.lineTo(player.x + player.width - 2, player.y + 32);
-  context.lineTo(player.x + 2, player.y + 32);
-  context.closePath();
+  context.roundRect(player.x + 8, player.y + 31 + step, 10, 8, 4);
+  context.roundRect(player.x + 22, player.y + 31 - step, 10, 8, 4);
   context.fill();
-  context.restore();
 
+  const coat = context.createLinearGradient(
+    player.x,
+    player.y + 18,
+    player.x + player.width,
+    player.y + player.height,
+  );
+  coat.addColorStop(0, "#ffb9f4");
+  coat.addColorStop(0.52, "#b45bfa");
+  coat.addColorStop(1, "#632cb7");
+  context.fillStyle = coat;
+  context.beginPath();
+  context.roundRect(player.x + 6, player.y + 19, 28, 17, 8);
+  context.fill();
+
+  context.fillStyle = "#ffb9f4";
+  context.beginPath();
+  context.ellipse(player.x + 20, player.y + 16, 15, 15, 0, 0, Math.PI * 2);
+  context.fill();
+
+  context.fillStyle = "#f8dcff";
+  context.beginPath();
+  context.moveTo(player.x + 8, player.y + 9);
+  context.lineTo(player.x + 5, player.y + 1);
+  context.lineTo(player.x + 14, player.y + 6);
+  context.moveTo(player.x + 32, player.y + 9);
+  context.lineTo(player.x + 35, player.y + 1);
+  context.lineTo(player.x + 26, player.y + 6);
+  context.fill();
+
+  context.fillStyle = "#5b287e";
+  context.beginPath();
+  context.roundRect(player.x + 8, player.y + 11, 24, 11, 5);
+  context.fill();
   const aim = getAimDirection();
   const eyeCenterX = player.x + 20 + aim.x * 2;
-  const eyeCenterY = player.y + 17 + aim.y * 2;
-  context.fillStyle = "#fff2ff";
+  const eyeCenterY = player.y + 16 + aim.y * 1.5;
+  context.fillStyle = "#a8fbff";
   context.beginPath();
-  context.arc(player.x + 20, player.y + 17, 10, 0, Math.PI * 2);
-  context.fill();
-  context.fillStyle = "#df8cff";
-  context.beginPath();
-  context.arc(eyeCenterX, eyeCenterY, 7.5, 0, Math.PI * 2);
+  context.ellipse(player.x + 20, player.y + 16, 5, 5, 0, 0, Math.PI * 2);
   context.fill();
   context.fillStyle = "#34165d";
   context.beginPath();
@@ -706,6 +812,11 @@ function draw(time) {
     Math.PI * 2,
   );
   context.fill();
+  context.fillStyle = "#fff2ff";
+  context.beginPath();
+  context.arc(player.x + 20, player.y + 29, 1.5, 0, Math.PI * 2);
+  context.fill();
+  context.restore();
 
   drawLasers();
   drawMonsters(time);
