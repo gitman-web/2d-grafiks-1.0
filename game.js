@@ -3,6 +3,7 @@ const context = canvas.getContext("2d");
 
 const keys = new Set();
 const lasers = [];
+const monsters = [];
 const player = {
   x: canvas.width / 2 - 20,
   y: canvas.height / 2 - 20,
@@ -12,6 +13,7 @@ const player = {
   velocityX: 0,
   velocityY: 0,
   grounded: false,
+  health: 5,
 };
 const slabY = canvas.height - 32;
 const gravity = 1200;
@@ -24,6 +26,13 @@ let grapple = null;
 let laserCooldown = 0;
 let aimPoint = null;
 let facing = { x: 1, y: 0 };
+let score = 0;
+let round = 0;
+let monstersToSpawn = 0;
+let spawnTimer = 0;
+let roundBreak = null;
+let damageCooldown = 0;
+let gameOver = false;
 
 window.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
@@ -31,7 +40,7 @@ window.addEventListener("keydown", (event) => {
   if (
     event.key.startsWith("Arrow") ||
     code === "space" ||
-    ["w", "a", "s", "d", "q"].includes(key)
+    ["w", "a", "s", "d", "q", "r"].includes(key)
   ) {
     event.preventDefault();
   }
@@ -108,6 +117,78 @@ function shootLaser() {
   });
 }
 
+function laserHitsMonster(laser, monster) {
+  const startX = laser.previousX;
+  const startY = laser.previousY;
+  const deltaX = laser.x - startX;
+  const deltaY = laser.y - startY;
+  let minimum = 0;
+  let maximum = 1;
+  const bounds = [
+    [-deltaX, startX - monster.x],
+    [deltaX, monster.x + monster.width - startX],
+    [-deltaY, startY - monster.y],
+    [deltaY, monster.y + monster.height - startY],
+  ];
+
+  for (const [direction, distance] of bounds) {
+    if (direction === 0) {
+      if (distance < 0) return false;
+      continue;
+    }
+    const crossing = distance / direction;
+    if (direction < 0) {
+      minimum = Math.max(minimum, crossing);
+    } else {
+      maximum = Math.min(maximum, crossing);
+    }
+    if (minimum > maximum) return false;
+  }
+  return true;
+}
+
+function startRound() {
+  round += 1;
+  monstersToSpawn = 4 + (round - 1) * 2;
+  spawnTimer = 0.35;
+  roundBreak = null;
+}
+
+function spawnMonster() {
+  const spawnedThisRound = 4 + (round - 1) * 2 - monstersToSpawn;
+  const fromLeft = spawnedThisRound % 2 === 0;
+  const width = 34;
+  const height = 32;
+  monsters.push({
+    x: fromLeft ? -width : canvas.width,
+    y: slabY - height,
+    width,
+    height,
+    speed: Math.min(60 + round * 8, 140),
+  });
+  monstersToSpawn -= 1;
+}
+
+function restartGame() {
+  player.x = canvas.width / 2 - player.width / 2;
+  player.y = slabY - player.height;
+  player.velocityX = 0;
+  player.velocityY = 0;
+  player.grounded = true;
+  player.health = 5;
+  lasers.length = 0;
+  monsters.length = 0;
+  score = 0;
+  round = 0;
+  monstersToSpawn = 0;
+  spawnTimer = 0;
+  roundBreak = null;
+  damageCooldown = 0;
+  laserCooldown = 0;
+  grapple = null;
+  gameOver = false;
+}
+
 function getWebAnchor() {
   const playerCenterX = player.x + player.width / 2;
   const centerZoneStart = canvas.width / 3;
@@ -121,6 +202,11 @@ function getWebAnchor() {
 }
 
 function update(deltaTime) {
+  if (gameOver) {
+    if (isPressed("r", "keyr")) restartGame();
+    return;
+  }
+
   let horizontal = 0;
 
   if (isPressed("a", "arrowleft")) horizontal -= 1;
@@ -213,6 +299,8 @@ function update(deltaTime) {
 
   for (let i = lasers.length - 1; i >= 0; i -= 1) {
     const laser = lasers[i];
+    laser.previousX = laser.x;
+    laser.previousY = laser.y;
     laser.x += laser.velocityX * deltaTime;
     laser.y += laser.velocityY * deltaTime;
     laser.life -= deltaTime;
@@ -225,6 +313,64 @@ function update(deltaTime) {
     ) {
       lasers.splice(i, 1);
     }
+  }
+
+  if (round === 0) startRound();
+  if (monstersToSpawn > 0) {
+    spawnTimer -= deltaTime;
+    if (spawnTimer <= 0) {
+      spawnMonster();
+      spawnTimer = 0.85;
+    }
+  }
+
+  damageCooldown = Math.max(0, damageCooldown - deltaTime);
+  for (let i = monsters.length - 1; i >= 0; i -= 1) {
+    const monster = monsters[i];
+    const playerCenter = player.x + player.width / 2;
+    monster.x += Math.sign(playerCenter - (monster.x + monster.width / 2)) *
+      monster.speed * deltaTime;
+
+    let hit = false;
+    for (let laserIndex = lasers.length - 1; laserIndex >= 0; laserIndex -= 1) {
+      const laser = lasers[laserIndex];
+      if (laserHitsMonster(laser, monster)) {
+        lasers.splice(laserIndex, 1);
+        hit = true;
+        break;
+      }
+    }
+    if (hit) {
+      monsters.splice(i, 1);
+      score += 100 * round;
+      continue;
+    }
+
+    const overlapsPlayer =
+      player.x < monster.x + monster.width &&
+      player.x + player.width > monster.x &&
+      player.y < monster.y + monster.height &&
+      player.y + player.height > monster.y;
+    if (overlapsPlayer && damageCooldown === 0) {
+      player.health -= 1;
+      damageCooldown = 1;
+      player.velocityX = playerCenter < monster.x ? -240 : 240;
+      player.velocityY = -180;
+      player.grounded = false;
+      grapple = null;
+      if (player.health <= 0) gameOver = true;
+    }
+  }
+
+  if (monstersToSpawn === 0 && monsters.length === 0 && !gameOver) {
+    if (roundBreak === null) {
+      roundBreak = 2;
+    } else {
+      roundBreak -= deltaTime;
+      if (roundBreak <= 0) startRound();
+    }
+  } else {
+    roundBreak = null;
   }
 }
 
@@ -378,6 +524,78 @@ function drawLasers() {
   }
 }
 
+function drawMonsters(time) {
+  for (const monster of monsters) {
+    const bob = Math.sin(time * 0.008 + monster.x * 0.04) * 2;
+    context.save();
+    context.shadowColor = "#ff684f";
+    context.shadowBlur = 12;
+    context.fillStyle = "#b63859";
+    context.beginPath();
+    context.ellipse(
+      monster.x + monster.width / 2,
+      monster.y + monster.height / 2 + bob,
+      monster.width / 2,
+      monster.height / 2,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    context.fill();
+    context.restore();
+
+    context.fillStyle = "#ffe4a3";
+    context.beginPath();
+    context.arc(monster.x + 11, monster.y + 12 + bob, 4, 0, Math.PI * 2);
+    context.arc(monster.x + 23, monster.y + 12 + bob, 4, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#3b173c";
+    context.beginPath();
+    context.arc(monster.x + 12, monster.y + 13 + bob, 1.8, 0, Math.PI * 2);
+    context.arc(monster.x + 24, monster.y + 13 + bob, 1.8, 0, Math.PI * 2);
+    context.fill();
+  }
+}
+
+function drawHud() {
+  context.save();
+  context.fillStyle = "rgba(16, 13, 35, 0.76)";
+  context.beginPath();
+  context.roundRect(16, 16, 230, 82, 12);
+  context.fill();
+  context.font = "bold 18px system-ui, sans-serif";
+  context.textBaseline = "top";
+  context.fillStyle = "#fff2ff";
+  context.fillText(`ROUND ${round}`, 30, 27);
+  context.fillStyle = "#ffd1f4";
+  context.fillText(`SCORE  ${score}`, 30, 54);
+  context.fillStyle = "#ff718f";
+  context.fillText(`HEALTH  ${"♥".repeat(player.health)}${"♡".repeat(5 - player.health)}`, 30, 78);
+
+  if (roundBreak !== null && roundBreak > 0 && !gameOver) {
+    context.textAlign = "center";
+    context.font = "bold 28px system-ui, sans-serif";
+    context.fillStyle = "#fff2ff";
+    context.fillText(`ROUND ${round} CLEAR`, canvas.width / 2, canvas.height / 2 - 32);
+    context.font = "16px system-ui, sans-serif";
+    context.fillText("Next round incoming...", canvas.width / 2, canvas.height / 2 + 5);
+  }
+
+  if (gameOver) {
+    context.fillStyle = "rgba(12, 9, 25, 0.78)";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillStyle = "#fff2ff";
+    context.font = "bold 42px system-ui, sans-serif";
+    context.fillText("GAME OVER", canvas.width / 2, canvas.height / 2 - 35);
+    context.font = "20px system-ui, sans-serif";
+    context.fillText(`Final score: ${score}`, canvas.width / 2, canvas.height / 2 + 8);
+    context.fillText("Press R to play again", canvas.width / 2, canvas.height / 2 + 42);
+  }
+  context.restore();
+}
+
 function drawAimReticle(time) {
   if (!aimPoint) return;
 
@@ -490,7 +708,9 @@ function draw(time) {
   context.fill();
 
   drawLasers();
+  drawMonsters(time);
   drawAimReticle(time);
+  drawHud();
 }
 
 let previousTime = 0;
