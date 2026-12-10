@@ -13,8 +13,8 @@ const player = {
   grounded: false,
 };
 const slabY = canvas.height - 32;
-const gravity = 1000;
-const jumpSpeed = 480;
+const gravity = 1200;
+const jumpSpeed = 420;
 let grapple = null;
 
 window.addEventListener("keydown", (event) => {
@@ -70,12 +70,13 @@ function update(deltaTime) {
     const anchor = getWebAnchor();
     const length = Math.hypot(anchor.x - centerX, anchor.y - centerY);
     if (length > 30) {
-      grapple = { ...anchor, length };
+      grapple = { ...anchor, length: length + 65 };
     }
   }
 
   if (grapple) {
-    player.velocityX += horizontal * 1000 * deltaTime;
+    player.velocityX += horizontal * 750 * deltaTime;
+    player.velocityX *= Math.max(0, 1 - 0.7 * deltaTime);
     player.velocityY += gravity * deltaTime;
     player.x += player.velocityX * deltaTime;
     player.y += player.velocityY * deltaTime;
@@ -131,46 +132,116 @@ function update(deltaTime) {
   }
 }
 
-function draw() {
-  context.clearRect(0, 0, canvas.width, canvas.height);
+function drawBackground() {
+  const sky = context.createLinearGradient(0, 0, 0, canvas.height);
+  sky.addColorStop(0, "#11152f");
+  sky.addColorStop(0.65, "#34204f");
+  sky.addColorStop(1, "#754267");
+  context.fillStyle = sky;
+  context.fillRect(0, 0, canvas.width, canvas.height);
 
-  context.fillStyle = "#a79eaf";
+  const glow = context.createRadialGradient(
+    canvas.width * 0.72,
+    canvas.height * 0.45,
+    10,
+    canvas.width * 0.72,
+    canvas.height * 0.45,
+    canvas.width * 0.65,
+  );
+  glow.addColorStop(0, "rgba(255, 143, 166, 0.2)");
+  glow.addColorStop(1, "rgba(255, 143, 166, 0)");
+  context.fillStyle = glow;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+
+  for (let i = 0; i < 48; i += 1) {
+    const x = (i * 167 + 41) % canvas.width;
+    const y = (i * 83 + 19) % (slabY - 30);
+    const radius = i % 7 === 0 ? 1.8 : 1;
+    context.fillStyle = i % 4 === 0 ? "#f8d9ff" : "#b9c9ff";
+    context.globalAlpha = i % 3 === 0 ? 0.9 : 0.55;
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fill();
+  }
+  context.globalAlpha = 1;
+
+  context.fillStyle = "rgba(17, 18, 43, 0.36)";
+  for (let i = 0; i < 13; i += 1) {
+    const width = 34 + (i % 3) * 13;
+    const height = 38 + ((i * 47) % 92);
+    const x = i * 67 - 10;
+    const y = slabY - height;
+    context.fillRect(x, y, width, height);
+    context.fillStyle = "rgba(255, 193, 205, 0.18)";
+    for (let windowY = y + 11; windowY < slabY - 8; windowY += 17) {
+      context.fillRect(x + 8, windowY, 3, 5);
+      context.fillRect(x + 20, windowY, 3, 5);
+    }
+    context.fillStyle = "rgba(17, 18, 43, 0.36)";
+  }
+}
+
+function draw() {
+  drawBackground();
+
+  context.fillStyle = "#e3a9d2";
   context.fillRect(0, slabY, canvas.width, 8);
-  context.fillStyle = "#62566b";
+  context.fillStyle = "#30243f";
   context.fillRect(0, slabY + 8, canvas.width, 24);
-  context.fillStyle = "#d7ccdd";
+  context.fillStyle = "#ffd1e7";
   context.fillRect(0, slabY, canvas.width, 2);
 
   if (grapple) {
-    context.strokeStyle = "#f3e8ff";
-    context.lineWidth = 2;
+    context.save();
+    context.shadowColor = "#e6b7ff";
+    context.shadowBlur = 12;
+    context.strokeStyle = "#f8eaff";
+    context.lineWidth = 2.5;
     context.beginPath();
     context.moveTo(player.x + player.width / 2, player.y + 2);
     context.lineTo(grapple.x, grapple.y);
     context.stroke();
+    context.restore();
+
+    context.fillStyle = "#fff3c4";
+    context.beginPath();
+    context.arc(grapple.x, grapple.y, 4, 0, Math.PI * 2);
+    context.fill();
   }
 
-  context.fillStyle = "#a855f7";
+  context.fillStyle = "#ffb0dd";
   context.fillRect(player.x + 11, player.y + 30, 5, 10);
   context.fillRect(player.x + 24, player.y + 30, 5, 10);
 
-  context.fillStyle = "#000000";
+  const body = context.createLinearGradient(
+    player.x,
+    player.y,
+    player.x + player.width,
+    player.y + player.height,
+  );
+  body.addColorStop(0, "#f7b2ff");
+  body.addColorStop(1, "#792be2");
+  context.save();
+  context.shadowColor = "#c46bff";
+  context.shadowBlur = 14;
+  context.fillStyle = body;
   context.beginPath();
   context.moveTo(player.x + player.width / 2, player.y + 2);
   context.lineTo(player.x + player.width - 2, player.y + 32);
   context.lineTo(player.x + 2, player.y + 32);
   context.closePath();
   context.fill();
+  context.restore();
 
-  context.fillStyle = "#f3e8ff";
+  context.fillStyle = "#fff2ff";
   context.beginPath();
   context.arc(player.x + 20, player.y + 17, 9, 0, Math.PI * 2);
   context.fill();
-  context.fillStyle = "#a855f7";
+  context.fillStyle = "#df8cff";
   context.beginPath();
   context.arc(player.x + 20, player.y + 17, 7, 0, Math.PI * 2);
   context.fill();
-  context.fillStyle = "#2e1065";
+  context.fillStyle = "#34165d";
   context.beginPath();
   context.arc(player.x + 20, player.y + 17, 3, 0, Math.PI * 2);
   context.fill();
