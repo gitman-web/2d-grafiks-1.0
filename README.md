@@ -1,11 +1,11 @@
 # 2d-grafiks-1.0
 
-A basic 2D browser game starter built with HTML canvas.
+A Work-In-Progress simple game made with HTML, CSS and JavaScript.
 
-Open `index.html` in a browser, or serve the folder locally:
+It currently doesn't have much, I'll make sure to update this over time.
 
-```bash
-python3 -m http.server 8000
-```
+## Features
+- *Abcdefg* abcdefg
+- *Abcdefg* abcdefg
+- *Abcdefg* abcdefg
 
-Then visit `http://localhost:8000`. Move the player with WASD or the arrow keys.
