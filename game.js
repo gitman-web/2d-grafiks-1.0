@@ -63,6 +63,19 @@ function draw() {
   context.lineTo(player.x + 2, player.y + 32);
   context.closePath();
   context.fill();
+
+  const eyeX = player.x + player.width / 2;
+  const eyeY = player.y + 18;
+
+  context.fillStyle = "#ffffff";
+  context.beginPath();
+  context.arc(eyeX, eyeY, 7, 0, Math.PI * 2);
+  context.fill();
+
+  context.fillStyle = "#000000";
+  context.beginPath();
+  context.arc(eyeX, eyeY, 3.5, 0, Math.PI * 2);
+  context.fill();
 }
 
 let previousTime = 0;
